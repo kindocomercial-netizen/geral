@@ -373,7 +373,8 @@
       if (iso > hj) continue;
       celulas[iso] = caixas.map((n) => {
         const s = situacao(iso, n);
-        if (s.r?.despesas && !despesaAprovada(iso, n, s.r)) despPend++;
+        // Só conta envios da página às cegas, quando a aprovação de despesa começou.
+        if (s.r?.cego && s.r.despesas && !despesaAprovada(iso, n, s.r)) despPend++;
         if (!s.r) {
           if (!s.a) return null;
           if (!vendeu(s.a)) return { n, st: 'semVenda', txt: 'sem venda' };
