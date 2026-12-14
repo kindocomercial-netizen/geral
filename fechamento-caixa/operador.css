@@ -108,3 +108,18 @@ button.cal-cx:hover { outline: 1px solid currentColor; }
 
 .linha.linha-texto { grid-template-columns: 1fr 1.6fr; }
 @media (max-width: 520px) { .linha.linha-texto { grid-template-columns: 1fr; } }
+
+/* Maquininha laranjinha em destaque: é de onde vem a maior parte do fechamento. */
+:root { --laranja: #c2410c; --laranja-fundo: #fff4ec; --laranja-borda: #f3b48a; --sobre-laranja: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --laranja: #ff9a5c; --laranja-fundo: #2b1a10; --laranja-borda: #7a3d17; --sobre-laranja: #2b1a10; } }
+:root[data-theme="dark"] { --laranja: #ff9a5c; --laranja-fundo: #2b1a10; --laranja-borda: #7a3d17; --sobre-laranja: #2b1a10; }
+.bloco-laranjinha { border: 2px solid var(--laranja-borda); background: var(--laranja-fundo); }
+.bloco-laranjinha > legend { color: var(--laranja); }
+.maq-cab { display: flex; align-items: center; gap: 12px; margin: 2px 0 12px; }
+.maq-cab h2 { margin: 0; font-size: 19px; color: var(--laranja); }
+.maq-cab p { margin: 2px 0 0; font-size: 13.5px; color: var(--tinta); }
+.maq-selo { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px;
+  background: var(--laranja); color: var(--sobre-laranja); font-weight: 700; font-size: 13px; }
+.bloco-laranjinha .linha > span { font-weight: 600; }
+.bloco-laranjinha .linha.total { border-top: 1px dashed var(--laranja-borda); padding-top: 8px; color: var(--laranja); }
+.bloco-laranjinha .linha.total output { font-size: 18px; }
