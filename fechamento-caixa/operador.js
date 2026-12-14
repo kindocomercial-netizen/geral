@@ -1,8 +1,10 @@
 (function () {
-  const { DENOMINACOES, paraCentavos, formatar, totalContagem, calcularCaixa, diagnosticar } = window.Calc;
+  // Fechamento às cegas: o operador lança só a gaveta e os relatórios das maquininhas
+  // (laranjinha e C6). Não vê o relatório do Anglo nem diferença; quem confere é o gerente.
+  const { DENOMINACOES, paraCentavos, formatar, totalContagem } = window.Calc;
   const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
-  const CAMPOS = ['sistema', 'trocoInicial', 'suprimento', 'credito', 'creditoParcelado', 'debito', 'pix', 'trocoFinal', 'despesas', 'valeTransporte', 'vendasDinheiro'];
   const CONF = { alta: 'provável', media: 'possível', baixa: 'verifique' };
+  const CAMPOS = ['trocoInicial', 'suprimento', 'credito', 'creditoParcelado', 'debito', 'pixLaranjinha', 'pixC6', 'trocoFinal', 'despesas', 'valeTransporte'];
   const LOCAL = 'fechamento-operador:';
 
   const $ = (s, el = document) => el.querySelector(s);
@@ -125,11 +127,25 @@
   let caixa = null;
   let c = vazio();
   let existente = null;
+  let enviando = false;
 
   function vazio() {
-    return { sistema: 0, trocoInicial: 0, suprimento: 0, credito: 0, creditoParcelado: 0, debito: 0, pix: 0,
-      trocoFinal: 0, despesas: 0, valeTransporte: 0, vendasDinheiro: 0, despesasDesc: '', sangrias: [], outros: [], contagem: {} };
+    return { trocoInicial: 0, suprimento: 0, credito: 0, creditoParcelado: 0, debito: 0, pixLaranjinha: 0, pixC6: 0,
+      trocoFinal: 0, despesas: 0, valeTransporte: 0, despesasDesc: '', sangrias: [], outros: [], contagem: {} };
   }
+  const somar = (l) => (l || []).reduce((t, v) => t + (typeof v === 'number' ? v : v?.valor || 0), 0);
+  // O que o operador lançou, por forma de recebimento.
+  function contado(x) {
+    const g = (k) => x[k] || 0;
+    return {
+      dinheiro: g('trocoFinal') + somar(x.sangrias) + g('despesas') + g('valeTransporte') - g('trocoInicial') - g('suprimento'),
+      cartao: g('credito') + g('creditoParcelado') + g('debito') + somar(x.outros),
+      pix: g('pixLaranjinha') + g('pixC6'),
+      laranjinha: g('credito') + g('creditoParcelado') + g('debito') + g('pixLaranjinha'),
+    };
+  }
+  // Envios antigos têm um campo pix só: entra como PIX da laranjinha.
+  const migrar = (x) => (x.pix && x.pixLaranjinha == null && x.pixC6 == null ? { ...x, pixLaranjinha: x.pix } : x);
   const idDoc = (data, n) => `${data}_cx${n}`;
   const dataSel = () => $('#f-data').value;
 
@@ -142,17 +158,6 @@
     const u = perfil?.caixas?.[n]?.ultimoTroco;
     return u && u.data < data ? u : null;
   }
-  function contexto(data, n) {
-    const ant = anteriores(data, n).find((r) => r.status !== 'semVenda');
-    return {
-      tolerancia: loja.tolerancia,
-      perfil: perfil?.caixas?.[n] || null,
-      trocoOntem: trocoOntem(data, n),
-      difOntem: ant ? { data: ant.data, diferenca: ant.diferenca } : null,
-      outrosCaixas: registros.filter((r) => r.data === data && r.caixa !== n).map((r) => ({ caixa: r.caixa, diferenca: r.diferenca })),
-    };
-  }
-
   function escolherCaixa(n) {
     caixa = n;
     $$('#f-caixas button').forEach((b) => b.setAttribute('aria-checked', String(+b.dataset.cx === n)));
@@ -163,8 +168,8 @@
     const data = dataSel();
     existente = caixa ? registros.find((r) => r.id === idDoc(data, caixa)) : null;
     const rascunho = caixa ? lerLocal(`rascunho:${idDoc(data, caixa)}`, null) : null;
-    if (rascunho) c = { ...vazio(), ...rascunho };
-    else if (existente) c = { ...vazio(), ...JSON.parse(JSON.stringify(existente)) };
+    if (rascunho) c = { ...vazio(), ...migrar(rascunho) };
+    else if (existente) c = { ...vazio(), ...migrar(JSON.parse(JSON.stringify(existente))) };
     else {
       c = vazio();
       const t = caixa && trocoOntem(data, caixa);
@@ -173,7 +178,6 @@
     CAMPOS.forEach((k) => ($(`#f-${k}`).value = paraCampo(c[k])));
     $('#f-just').value = c.justificativa || '';
     $('#f-despesasDesc').value = c.despesasDesc || '';
-    $('#f-recontado').checked = !!c.recontado;
     renderSublistas();
     $('#contagem').hidden = true;
     const t = caixa && trocoOntem(data, caixa);
@@ -213,47 +217,23 @@
       <div class="acoes" style="margin-top:6px"><button type="button" class="mini" id="btn-usar">Usar como troco final</button></div>`;
   }
 
-  // ---------- resultado e diagnóstico ----------
-  let ultimoDiag = null;
+  // ---------- resultado (sem diferença: o operador não vê o sistema) ----------
+  const preenchido = () => !!(c.trocoFinal || c.credito || c.creditoParcelado || c.debito || c.pixLaranjinha || c.pixC6 || c.sangrias.some(Boolean));
   function atualizar() {
-    const tol = loja.tolerancia;
-    const r = calcularCaixa(c, tol);
-    const dg = caixa ? diagnosticar(c, contexto(dataSel(), caixa)) : { nivel: 'semVenda', dicas: [], diferenca: 0 };
-    ultimoDiag = dg;
-    $('#res-sis').textContent = formatar(r.totalSistema);
-    $('#res-gav').textContent = formatar(r.totalGaveta);
-    // Vendas em dinheiro do sistema x dinheiro que de fato passou pela gaveta.
-    $$('.res-din').forEach((el) => (el.hidden = !c.vendasDinheiro));
-    $('#res-din-sis').textContent = formatar(c.vendasDinheiro || 0);
-    $('#res-din-gav').textContent = formatar(r.dinheiro);
+    const ct = contado(c);
+    $('#res-din').textContent = formatar(ct.dinheiro);
+    $('#res-cartao').textContent = formatar(ct.cartao);
+    $('#res-pix').textContent = formatar(ct.pix);
+    $('#f-totalLaranjinha').textContent = formatar(ct.laranjinha, false);
     $('#linha-despesasDesc').hidden = !c.despesas && !c.despesasDesc;
-    const card = $('#res-card');
-    const rotulo = {
-      ok: 'Caixa confere', atencao: r.diferenca < 0 ? 'Falta' : 'Sobra',
-      grave: r.diferenca < 0 ? 'Falta alta' : 'Sobra alta',
-      pendente: 'Gaveta não lançada', semVenda: caixa ? 'Sem venda lançada' : 'Escolha o caixa',
-    }[dg.nivel];
-    card.className = 'res-card r-' + ({ ok: 'ok', atencao: 'atencao', grave: 'grave', pendente: 'pendente', semVenda: 'semVenda' }[dg.nivel]);
+    const st = !caixa ? 'semVenda' : existente && !lerLocal(`rascunho:${idDoc(dataSel(), caixa)}`, null) ? 'ok' : preenchido() ? 'pendente' : 'semVenda';
+    const rotulo = !caixa ? 'Escolha o caixa' : st === 'ok' ? `Enviado às ${hora(existente.enviadoEm)}, aguardando o gerente`
+      : st === 'pendente' ? 'Pronto para enviar' : 'Lance o que você contou';
+    $('#res-card').className = 'res-card r-' + st;
     $('#res-rotulo').textContent = rotulo;
-    $('#res-valor').textContent = dg.nivel === 'ok' || dg.nivel === 'atencao' || dg.nivel === 'grave' ? sinal(r.diferenca) : '';
-    const bm = $('#barra-movel');
-    bm.className = 'barra-movel ' + card.className.replace('res-card ', '');
-    $('#bm-rotulo').textContent = dg.dicas.length && dg.nivel !== 'ok' ? `${rotulo.split(':')[0]} · ver ${dg.dicas.length} pista${dg.dicas.length > 1 ? 's' : ''}` : rotulo;
-    $('#bm-valor').textContent = $('#res-valor').textContent;
-
-    $$('.destaque-campo').forEach((el) => el.classList.remove('destaque-campo'));
-    const diag = $('#diag');
-    diag.hidden = !dg.dicas.length;
-    $('#diag-titulo').textContent = dg.nivel === 'ok' ? 'Para conferir' : 'Onde pode estar a diferença';
-    $('#diag-lista').innerHTML = dg.dicas.map((d, i) => `
-      <li><span class="conf conf-${d.confianca}">${CONF[d.confianca]}</span><b>${esc(d.titulo)}</b>
-        <p>${esc(d.detalhe)}</p>${d.campo ? `<button type="button" class="mini" data-ir="${i}">Ir para o campo</button>` : ''}</li>`).join('');
-
-    const grave = dg.nivel === 'grave';
-    $('#bloco-just').hidden = !(grave || dg.nivel === 'atencao');
-    $('#just-aviso').textContent = grave
-      ? `A diferença passou de ${formatar(dg.limite)}, acima do normal deste caixa. Se puder, reconte e explique o que aconteceu (não é obrigatório).`
-      : 'Se souber o motivo da diferença, escreva aqui.';
+    $('#barra-movel').className = 'barra-movel r-' + st;
+    $('#bm-rotulo').textContent = rotulo;
+    $('#bm-valor').textContent = '';
     validarEnvio();
   }
 
@@ -263,19 +243,18 @@
     if (!$('#f-operador').value.trim()) faltas.push('seu nome');
     if (!caixa) faltas.push('o caixa');
     if (!dataSel()) faltas.push('a data');
-    if (ultimoDiag?.nivel === 'pendente') faltas.push('os valores da gaveta');
-    $('#btn-enviar').disabled = faltas.length > 0;
-    const semMotivo = ultimoDiag?.nivel === 'grave' && !$('#f-just').value.trim();
+    if (caixa && !preenchido()) faltas.push('os valores da gaveta e da maquininha');
+    if (c.despesas && !(c.despesasDesc || '').trim()) faltas.push('a descrição da despesa');
+    $('#btn-enviar').disabled = enviando || faltas.length > 0;
     $('#enviar-nota').textContent = faltas.length ? 'Falta: ' + faltas.join(', ') + '.'
-      : [semMotivo ? 'Diferença alta sem explicação: dá para enviar, mas o gerente vai ver.' : '',
-        c.despesas && !(c.despesasDesc || '').trim() ? 'Descreva a despesa antes de enviar.' : '', existente ? 'Vai substituir o envio anterior deste caixa.' : ''].filter(Boolean).join(' ');
+      : existente ? 'Vai substituir o envio anterior deste caixa.' : '';
   }
 
   function guardarRascunho() {
     if (!caixa) return;
     clearTimeout(guardarRascunho.t);
     guardarRascunho.t = setTimeout(() => {
-      gravarLocal(`rascunho:${idDoc(dataSel(), caixa)}`, { ...c, justificativa: $('#f-just').value, recontado: $('#f-recontado').checked });
+      gravarLocal(`rascunho:${idDoc(dataSel(), caixa)}`, { ...c, justificativa: $('#f-just').value });
     }, 400);
   }
 
@@ -325,39 +304,25 @@
   });
   $('#f-data').addEventListener('change', () => { renderCaixas(); carregar(); renderHoje(); });
   $('#f-just').addEventListener('input', () => { guardarRascunho(); validarEnvio(); });
-  $('#f-recontado').addEventListener('change', () => { guardarRascunho(); validarEnvio(); });
 
-  $('#diag-lista').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-ir]');
-    if (!b) return;
-    const campo = ultimoDiag.dicas[+b.dataset.ir].campo;
-    const alvo = campo === 'sangrias' ? ($('#f-s0') || $('#btn-add-sangria')) : campo === 'outros' ? $('#f-o0v') : $(`#f-${campo}`);
-    if (!alvo) return;
-    alvo.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-    alvo.classList.add('destaque-campo');
-    alvo.focus({ preventScroll: true });
-  });
-
-  let enviando = false;
   $('#btn-enviar').addEventListener('click', async () => {
     if (enviando) return;
     validarEnvio();
     if ($('#btn-enviar').disabled) return;
     const data = dataSel();
     const id = idDoc(data, caixa);
-    const r = calcularCaixa(c, loja.tolerancia);
     const anterior = registros.find((x) => x.id === id);
     const corpo = {
       data, caixa, operador: $('#f-operador').value.trim(),
       ...Object.fromEntries(CAMPOS.map((k) => [k, c[k] || 0])),
+      pix: (c.pixLaranjinha || 0) + (c.pixC6 || 0),
       sangrias: c.sangrias.filter(Boolean),
       outros: c.outros.filter((o) => o.valor || o.desc),
-      diferenca: r.diferenca, status: r.status, nivel: ultimoDiag.nivel,
-      dicas: ultimoDiag.dicas.filter((d) => d.confianca !== 'baixa').map((d) => ({ confianca: d.confianca, titulo: d.titulo })),
-      justificativa: $('#f-just').value.trim(), recontado: $('#f-recontado').checked,
+      cego: true, status: 'enviado',
+      justificativa: $('#f-just').value.trim(),
       despesasDesc: c.despesas ? (c.despesasDesc || '').trim() : '',
       enviadoEm: new Date().toISOString(),
-      reenvios: anterior ? [...(anterior.reenvios || []), { enviadoEm: anterior.enviadoEm, operador: anterior.operador, diferenca: anterior.diferenca }].slice(-10) : [],
+      reenvios: anterior ? [...(anterior.reenvios || []), { enviadoEm: anterior.enviadoEm, operador: anterior.operador, ...(anterior.diferenca != null ? { diferenca: anterior.diferenca } : {}) }].slice(-10) : [],
     };
     if (totalContagem(c.contagem)) corpo.contagem = c.contagem;
     const botao = $('#btn-enviar');
@@ -396,9 +361,7 @@
     const d = dataObj(data);
     const itens = Array.from({ length: loja.qtdCaixas }, (_, i) => i + 1).map((n) => {
       const r = registros.find((x) => x.id === idDoc(data, n));
-      if (!r) return `<span class="hoje-cx">Caixa ${n}: falta enviar</span>`;
-      const cls = r.status === 'semVenda' ? 'st-semVenda' : Math.abs(r.diferenca) <= loja.tolerancia ? 'st-ok' : r.diferenca < 0 ? 'st-falta' : 'st-sobra';
-      return `<span class="hoje-cx ${cls}">Caixa ${n} <b>${r.status === 'semVenda' ? 'sem venda' : sinal(r.diferenca)}</b></span>`;
+      return r ? `<span class="hoje-cx st-ok">Caixa ${n}: enviado ${hora(r.enviadoEm)}</span>` : `<span class="hoje-cx">Caixa ${n}: falta enviar</span>`;
     }).join('');
     $('#hoje').innerHTML = `<span>${DIAS[d.getDay()]}, ${dataBR(data)}:</span>${itens}`;
   }
@@ -545,7 +508,5 @@
   renderHoje();
   atualizar();
   $('#cal-mes').value = hoje().slice(0, 7);
-  if (location.hash === '#conferir') trocarAba('conferir');
-  if (location.hash === '#calendario') trocarAba('calendario');
   conectar();
 })();

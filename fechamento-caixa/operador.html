@@ -22,8 +22,8 @@
     </div>
     <nav aria-label="Seções">
       <button class="aba ativa" data-aba="lancar" id="aba-btn-lancar">Lançar</button>
-      <button class="aba" data-aba="calendario" id="aba-btn-calendario">Calendário</button>
-      <button class="aba" data-aba="conferir" id="aba-btn-conferir">Conferência</button>
+      <button class="aba" data-aba="calendario" id="aba-btn-calendario" hidden>Calendário</button>
+      <button class="aba" data-aba="conferir" id="aba-btn-conferir" hidden>Conferência</button>
       <button class="aba" data-aba="gerente" id="aba-btn-gerente" hidden>Gerente</button>
     </nav>
   </header>
@@ -46,56 +46,52 @@
           </fieldset>
 
           <fieldset class="bloco">
-            <legend>Relatório do sistema</legend>
-            <div class="linha"><span>Rel. caixa sistema<small>total de vendas do relatório</small></span><input class="moeda" id="f-sistema" data-k="sistema" inputmode="decimal" placeholder="0,00"></div>
+            <legend>Dinheiro da gaveta</legend>
             <div class="linha"><span>Troco inicial<small id="dica-troco">o que havia na gaveta ao abrir</small></span><input class="moeda" id="f-trocoInicial" data-k="trocoInicial" inputmode="decimal" placeholder="0,00"></div>
             <div class="linha"><span>Suprimento<small>reforço de troco durante o dia</small></span><input class="moeda" id="f-suprimento" data-k="suprimento" inputmode="decimal" placeholder="0,00"></div>
-            <div class="linha"><span>Vendas em dinheiro<small>total em dinheiro no relatório do sistema</small></span><input class="moeda" id="f-vendasDinheiro" data-k="vendasDinheiro" inputmode="decimal" placeholder="0,00"></div>
-          </fieldset>
-
-          <fieldset class="bloco">
-            <legend>Gaveta e maquininha</legend>
-            <div class="linha"><span>Crédito à vista</span><input class="moeda" id="f-credito" data-k="credito" inputmode="decimal" placeholder="0,00"></div>
-            <div class="linha"><span>Crédito parcelado</span><input class="moeda" id="f-creditoParcelado" data-k="creditoParcelado" inputmode="decimal" placeholder="0,00"></div>
-            <div class="linha"><span>Débito</span><input class="moeda" id="f-debito" data-k="debito" inputmode="decimal" placeholder="0,00"></div>
-            <div class="linha"><span>PIX</span><input class="moeda" id="f-pix" data-k="pix" inputmode="decimal" placeholder="0,00"></div>
-            <div class="linha"><span>Troco final<small>dinheiro que fica na gaveta</small></span><input class="moeda" id="f-trocoFinal" data-k="trocoFinal" inputmode="decimal" placeholder="0,00"></div>
+            <div class="linha"><span>Troco final<small>dinheiro contado na gaveta ao fechar</small></span><input class="moeda" id="f-trocoFinal" data-k="trocoFinal" inputmode="decimal" placeholder="0,00"></div>
             <div class="linha-botoes"><button type="button" class="mini" id="btn-contar">Contar cédulas e moedas</button></div>
             <div class="contagem" id="contagem" hidden></div>
             <div class="sublista" id="lista-sangrias"></div>
-            <div class="linha"><span>Despesas<small>pagas com dinheiro do caixa</small></span><input class="moeda" id="f-despesas" data-k="despesas" inputmode="decimal" placeholder="0,00"></div>
-            <div class="linha linha-texto" id="linha-despesasDesc" hidden><span>Descrição da despesa<small>o que foi pago e para quem</small></span><input id="f-despesasDesc" placeholder="Ex.: água R$ 20 + correio R$ 50,25"></div>
+            <div class="linha"><span>Despesas<small>pagas com dinheiro do caixa; o gerente aprova</small></span><input class="moeda" id="f-despesas" data-k="despesas" inputmode="decimal" placeholder="0,00"></div>
+            <div class="linha linha-texto" id="linha-despesasDesc" hidden><span>Descrição da despesa<small>obrigatória: o que foi pago e para quem</small></span><input id="f-despesasDesc" placeholder="Ex.: água R$ 20 + correio R$ 50,25"></div>
             <div class="linha"><span>Vale transporte</span><input class="moeda" id="f-valeTransporte" data-k="valeTransporte" inputmode="decimal" placeholder="0,00"></div>
+            <div class="linha-botoes"><button type="button" class="mini" id="btn-add-sangria">+ sangria</button></div>
+          </fieldset>
+
+          <fieldset class="bloco">
+            <legend>Maquininha laranjinha (Itaú)</legend>
+            <p class="nota">Tire o "Relatório resumido" da maquininha e copie a linha TOTAL de cada bloco.</p>
+            <div class="linha"><span>Crédito à vista</span><input class="moeda" id="f-credito" data-k="credito" inputmode="decimal" placeholder="0,00"></div>
+            <div class="linha"><span>Crédito parcelado</span><input class="moeda" id="f-creditoParcelado" data-k="creditoParcelado" inputmode="decimal" placeholder="0,00"></div>
+            <div class="linha"><span>Débito à vista</span><input class="moeda" id="f-debito" data-k="debito" inputmode="decimal" placeholder="0,00"></div>
+            <div class="linha"><span>PIX</span><input class="moeda" id="f-pixLaranjinha" data-k="pixLaranjinha" inputmode="decimal" placeholder="0,00"></div>
+            <div class="linha total"><span>Total do relatório<small>tem que bater com o total no pé do papel</small></span><output id="f-totalLaranjinha">0,00</output></div>
+          </fieldset>
+
+          <fieldset class="bloco">
+            <legend>Maquininha C6</legend>
+            <div class="linha"><span>PIX</span><input class="moeda" id="f-pixC6" data-k="pixC6" inputmode="decimal" placeholder="0,00"></div>
             <div class="sublista" id="lista-outros"></div>
-            <div class="linha-botoes">
-              <button type="button" class="mini" id="btn-add-sangria">+ sangria</button>
-              <button type="button" class="mini" id="btn-add-outro">+ outro recebimento</button>
-            </div>
+            <div class="linha-botoes"><button type="button" class="mini" id="btn-add-outro">+ outro recebimento</button></div>
+          </fieldset>
+
+          <fieldset class="bloco">
+            <legend>Observação</legend>
+            <label>Algo fora do normal hoje? <textarea id="f-just" rows="2" placeholder="Ex.: troca de cliente, venda cancelada, maquininha caiu"></textarea></label>
           </fieldset>
         </form>
 
         <aside class="op-resultado" id="resultado" aria-live="polite">
           <div id="res-card" class="res-card r-semVenda">
-            <span id="res-rotulo">Preencha os valores</span>
-            <strong id="res-valor"></strong>
+            <span id="res-rotulo">Escolha o caixa</span>
             <dl class="res-contas">
-              <dt>Total sistema</dt><dd id="res-sis">R$ 0,00</dd>
-              <dt>Total gaveta</dt><dd id="res-gav">R$ 0,00</dd>
-              <dt class="res-din" hidden>Dinheiro no sistema</dt><dd class="res-din" id="res-din-sis" hidden>R$ 0,00</dd>
-              <dt class="res-din" hidden>Dinheiro na gaveta</dt><dd class="res-din" id="res-din-gav" hidden>R$ 0,00</dd>
+              <dt>Dinheiro que entrou</dt><dd id="res-din">R$ 0,00</dd>
+              <dt>Cartão</dt><dd id="res-cartao">R$ 0,00</dd>
+              <dt>PIX</dt><dd id="res-pix">R$ 0,00</dd>
             </dl>
           </div>
-
-          <div id="diag" class="diag" hidden>
-            <h2 id="diag-titulo">Onde pode estar a diferença</h2>
-            <ol id="diag-lista"></ol>
-          </div>
-
-          <div id="bloco-just" class="bloco just" hidden>
-            <label class="check"><input type="checkbox" id="f-recontado"> Recontei a gaveta e conferi os comprovantes</label>
-            <label>O que aconteceu? <textarea id="f-just" rows="3" placeholder="Ex.: cliente pagou R$ 50 no PIX e passei como dinheiro"></textarea></label>
-            <p id="just-aviso" class="nota"></p>
-          </div>
+          <p class="nota">A conferência com o sistema é feita pelo gerente. Lance exatamente o que você contou e o que está nos relatórios das maquininhas.</p>
 
           <button type="button" id="btn-enviar" class="primario enviar">Enviar fechamento</button>
           <p class="nota" id="enviar-nota"></p>

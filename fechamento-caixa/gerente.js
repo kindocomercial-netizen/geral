@@ -2,6 +2,8 @@
 // cada caixa e a página compara com o que o operador lançou, forma por forma, e também com o
 // "Rel. caixa sistema" que o próprio operador digitou. Os números do Anglo ficam em `anglo/` e o
 // PIN em `gerencia/pin`, ambos legíveis só por quem edita a página (regras do db).
+// Toda despesa paga com dinheiro do caixa precisa da aprovação do gerente, guardada em
+// `gerencia/aprov_<data>_cx<n>` com o valor aprovado (se o operador mudar o valor, volta a pendente).
 (function () {
   const { paraCentavos, formatar } = window.Calc;
   const QTD_CAIXAS = 3;
@@ -63,7 +65,7 @@
   // (troco inicial, vendas em dinheiro, sangria e despesa registradas no sistema).
   const REAL = [
     { id: 'trocoInicial', nome: 'Troco inicial', func: (r) => r.trocoInicial || 0 },
-    { id: 'dinheiro', nome: 'Vendas em dinheiro', func: (r) => r.vendasDinheiro || 0 },
+    { id: 'dinheiro', nome: 'Vendas em dinheiro', func: (r) => (r.cego ? null : r.vendasDinheiro || 0) },
     { id: 'sangria', nome: 'Sangrias', func: (r) => somar(r.sangrias) },
     { id: 'despesa', nome: 'Despesas', func: (r) => (r.despesas || 0) + (r.valeTransporte || 0) },
     { id: 'trocoFinal', nome: 'Troco final', func: (r) => r.trocoFinal || 0 },
@@ -87,6 +89,8 @@
   let banco = null;
   let registros = [];
   let anglo = {};
+  let aprov = {};           // id do fechamento -> aprovação da despesa
+  let pararAprov = null;
   let pinSalvo = null;
   let liberado = false;
   let trocandoPin = false;
@@ -149,6 +153,12 @@
         render();
       }, () => {});
     }
+    if (!pararAprov) {
+      pararAprov = banco.collection('gerencia').onSnapshot((snap) => {
+        aprov = Object.fromEntries(snap.docs.filter((d) => d.id.startsWith('aprov_')).map((d) => [d.id.slice(6), d.data()]));
+        render();
+      }, () => {});
+    }
     if (!pararReg) {
       pararReg = banco.collection('fechamentos').orderBy('data', 'desc').limit(600).onSnapshot((snap) => {
         registros = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -165,6 +175,9 @@
     if (typeof pararAnglo === 'function') pararAnglo();
     pararAnglo = null;
     anglo = {};
+    if (typeof pararAprov === 'function') pararAprov();
+    pararAprov = null;
+    aprov = {};
     $('#g-caixas').innerHTML = '';
     $('#g-cal').innerHTML = '';
     $('#g-cal-kpis').innerHTML = '';
@@ -244,19 +257,20 @@
       }
       if (s.r) {
         // O que o próprio operador digitou como sistema, contra o Anglo.
-        if (s.a) {
+        if (s.a && s.r.sistema) {
           const dSis = (s.r.sistema || 0) - totalAnglo;
           extras.push(`<p class="g-alerta ${Math.abs(dSis) > TOL ? 'g-ruim' : ''}">Operador digitou como sistema <b>${formatar(s.r.sistema || 0)}</b>; o Anglo dá <b>${formatar(totalAnglo)}</b>${Math.abs(dSis) > TOL ? ` (${sinal(dSis)}). O número do sistema lançado pelo caixa não confere.` : '. Confere.'}</p>`);
           if (s.r.vendasDinheiro && Math.abs(s.r.vendasDinheiro - (a.dinheiro || 0)) > TOL) {
             extras.push(`<p class="g-alerta g-ruim">Vendas em dinheiro digitadas pelo operador: <b>${formatar(s.r.vendasDinheiro)}</b>; no Anglo: <b>${formatar(a.dinheiro || 0)}</b>.</p>`);
           }
         }
-        if (s.r.despesas) extras.push(`<p class="nota">Despesa ${formatar(s.r.despesas)}: ${esc(s.r.despesasDesc || 'sem descrição')}</p>`);
+        if (s.r.despesas) extras.push(blocoDespesa(data, n, s.r));
+        if (s.r.cego && s.r.pix) extras.push(`<p class="nota">PIX: laranjinha ${formatar(s.r.pixLaranjinha || 0)} + C6 ${formatar(s.r.pixC6 || 0)}.</p>`);
         if (s.r.justificativa) extras.push(`<p class="nota">Justificativa: ${esc(s.r.justificativa)}</p>`);
       }
       return `<article class="g-cx" data-cx="${n}">
         <header><h3>Caixa ${n}</h3>${chip(s.r && s.r.status === 'semVenda' && !s.a ? 'semVenda' : s.status)}</header>
-        <p class="nota">${s.r ? `${esc(s.r.operador || '—')} · enviado ${hora(s.r.enviadoEm)} · diferença no fechamento dele ${sinal(s.r.diferenca || 0)}` : 'O caixa ainda não enviou'}</p>
+        <p class="nota">${s.r ? `${esc(s.r.operador || '—')} · enviado ${hora(s.r.enviadoEm)} ${s.r.diferenca != null && !s.r.cego ? ` · diferença no fechamento dele ${sinal(s.r.diferenca)}` : ''}` : 'O caixa ainda não enviou'}</p>
         <div class="rolagem"><table class="g-tab">
           <thead><tr><th>Forma</th><th>Caixa</th><th>Sistema (Anglo)</th><th>Diferença</th></tr></thead>
           <tbody>${linhas.map((l) => `<tr>
@@ -275,6 +289,17 @@
     }).join('');
     $('#g-resumo').textContent = n0 ? `${n0} ${n0 === 1 ? 'caixa conferido' : 'caixas conferidos'} · diferença real do dia ${sinal(dTot)}` : 'Nenhum caixa conferido neste dia.';
     renderCalendario();
+  }
+
+  // Despesa paga com dinheiro do caixa: o gerente aprova qualquer valor.
+  const despesaAprovada = (data, n, r) => { const ap = aprov[idDoc(data, n)]; return !!(ap && ap.valor === r.despesas); };
+  function blocoDespesa(data, n, r) {
+    const ap = aprov[idDoc(data, n)];
+    const desc = `Despesa <b>${formatar(r.despesas)}</b>: ${esc(r.despesasDesc || 'sem descrição')}`;
+    if (despesaAprovada(data, n, r)) return `<p class="g-alerta">${desc}. Aprovada em ${new Date(ap.aprovadoEm).toLocaleDateString('pt-BR')} às ${hora(ap.aprovadoEm)}.</p>`;
+    const mudou = ap ? ` O valor aprovado antes era ${formatar(ap.valor)}.` : '';
+    return `<p class="g-alerta g-ruim">${desc}. Aguardando aprovação.${mudou}
+      <button type="button" class="mini" data-aprovar="${n}">Aprovar despesa</button></p>`;
   }
 
   function blocoReal(n, r, a) {
@@ -318,13 +343,14 @@
     const ultimo = new Date(ano, m, 0).getDate();
     const caixas = Array.from({ length: QTD_CAIXAS }, (_, i) => i + 1);
     const conferidos = [];
-    let semAnglo = 0, naoEnviou = 0;
+    let semAnglo = 0, naoEnviou = 0, despPend = 0;
     const celulas = {};
     for (let d = 1; d <= ultimo; d++) {
       const iso = `${mes}-${String(d).padStart(2, '0')}`;
       if (iso > hj) continue;
       celulas[iso] = caixas.map((n) => {
         const s = situacao(iso, n);
+        if (s.r?.despesas && !despesaAprovada(iso, n, s.r)) despPend++;
         if (!s.r) {
           if (!s.a) return null;
           if (!vendeu(s.a)) return { n, st: 'semVenda', txt: 'sem venda' };
@@ -353,7 +379,7 @@
       <div class="kpi"><span>Sobras reais</span><strong class="pos">${formatar(soma(sobras))}</strong><small>${plural(sobras.length, 'fechamento', 'fechamentos')}</small></div>
       <div class="kpi"><span>Saldo real do mês</span><strong class="${cor(saldo)}">${sinal(saldo)}</strong><small>${plural(conferidos.length, 'caixa conferido', 'caixas conferidos')}</small></div>
       <div class="kpi"><span>Por caixa</span><small>${caixas.map((n) => { const l = conferidos.filter((c) => c.n === n); const t = soma(l); return `Caixa ${n}: <b class="${cor(t)}">${sinal(t)}</b> (${l.length})`; }).join('<br>')}</small></div>
-      <div class="kpi"><span>Pendências</span><small>${plural(semAnglo, 'envio', 'envios')} sem número do Anglo<br>${plural(naoEnviou, 'caixa', 'caixas')} com venda e sem envio (ou envio em branco)</small></div>`;
+      <div class="kpi"><span>Pendências</span><small>${plural(semAnglo, 'envio', 'envios')} sem número do Anglo<br>${plural(naoEnviou, 'caixa', 'caixas')} com venda e sem envio (ou envio em branco)<br>${plural(despPend, 'despesa', 'despesas')} sem aprovação</small></div>`;
 
     const temDomingo = Object.keys(celulas).some((iso) => diaSemana(iso) === 0 && celulas[iso].some(Boolean));
     const cols = temDomingo ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6];
@@ -384,6 +410,21 @@
     if (t.classList.contains('moeda') && t.value.trim()) t.value = paraCampo(paraCentavos(t.value)) || '0,00';
   });
   $('#g-caixas').addEventListener('click', async (e) => {
+    const ap = e.target.closest('[data-aprovar]');
+    if (ap && !ap.disabled) {
+      const n = +ap.dataset.aprovar, data = gData();
+      const r = registros.find((x) => x.id === idDoc(data, n));
+      if (!r) return;
+      const corpo = { data, caixa: n, valor: r.despesas, desc: r.despesasDesc || '', operador: r.operador || '', aprovadoEm: new Date().toISOString() };
+      ap.disabled = true;
+      try {
+        await banco.doc(`gerencia/aprov_${idDoc(data, n)}`).set(corpo);
+        aprov[idDoc(data, n)] = corpo;
+        avisar(`Despesa do caixa ${n} aprovada.`);
+        render();
+      } catch { avisar('Não foi possível aprovar. Só quem edita esta página pode aprovar despesas.'); ap.disabled = false; }
+      return;
+    }
     const b = e.target.closest('[data-salvar]');
     if (!b || b.disabled) return;
     const n = +b.dataset.salvar;
