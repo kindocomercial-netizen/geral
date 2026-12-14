@@ -123,3 +123,13 @@ button.cal-cx:hover { outline: 1px solid currentColor; }
 .bloco-laranjinha .linha > span { font-weight: 600; }
 .bloco-laranjinha .linha.total { border-top: 1px dashed var(--laranja-borda); padding-top: 8px; color: var(--laranja); }
 .bloco-laranjinha .linha.total output { font-size: 18px; }
+
+/* Maquininha C6: mesmo destaque da laranjinha, em preto. */
+:root { --c6: #111111; --c6-fundo: #f1f1f1; --c6-borda: #3a3a3a; --sobre-c6: #fff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --c6: #f2f2f2; --c6-fundo: #0a0a0a; --c6-borda: #8a8a8a; --sobre-c6: #0a0a0a; } }
+:root[data-theme="dark"] { --c6: #f2f2f2; --c6-fundo: #0a0a0a; --c6-borda: #8a8a8a; --sobre-c6: #0a0a0a; }
+.bloco-c6 { border: 2px solid var(--c6-borda); background: var(--c6-fundo); }
+.bloco-c6 > legend { color: var(--c6); }
+.bloco-c6 .maq-cab h2 { color: var(--c6); }
+.bloco-c6 .maq-selo { background: var(--c6); color: var(--sobre-c6); }
+.bloco-c6 .linha > span { font-weight: 600; }
