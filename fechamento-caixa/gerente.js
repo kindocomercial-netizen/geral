@@ -264,6 +264,7 @@
             extras.push(`<p class="g-alerta g-ruim">Vendas em dinheiro digitadas pelo operador: <b>${formatar(s.r.vendasDinheiro)}</b>; no Anglo: <b>${formatar(a.dinheiro || 0)}</b>.</p>`);
           }
         }
+        extras.push(blocoCorrecao(s.r));
         if (s.r.despesas) extras.push(blocoDespesa(data, n, s.r));
         if (s.r.cego && s.r.pix) extras.push(`<p class="nota">PIX: laranjinha ${formatar(s.r.pixLaranjinha || 0)} + C6 ${formatar(s.r.pixC6 || 0)}.</p>`);
         if (s.r.justificativa) extras.push(`<p class="nota">Justificativa: ${esc(s.r.justificativa)}</p>`);
@@ -289,6 +290,28 @@
     }).join('');
     $('#g-resumo').textContent = n0 ? `${n0} ${n0 === 1 ? 'caixa conferido' : 'caixas conferidos'} · diferença real do dia ${sinal(dTot)}` : 'Nenhum caixa conferido neste dia.';
     renderCalendario();
+  }
+
+  // Envio travado: o operador só corrige se o gerente liberar; a correção mostra o antes e o depois.
+  const NOMES = { trocoInicial: 'Troco inicial', suprimento: 'Suprimento', trocoFinal: 'Troco final', sangrias: 'Sangrias', despesas: 'Despesas',
+    valeTransporte: 'Vale transporte', credito: 'Crédito à vista', creditoParcelado: 'Crédito parcelado', debito: 'Débito',
+    pixLaranjinha: 'PIX laranjinha', pixC6: 'PIX C6', outros: 'Outros recebimentos' };
+  function blocoCorrecao(r) {
+    const partes = [];
+    const ult = (r.reenvios || []).slice(-1)[0];
+    if (r.corrigido && ult?.valores) {
+      const agora = { ...r, sangrias: somar(r.sangrias), outros: somar(r.outros) };
+      const mud = Object.keys(NOMES).filter((k) => (ult.valores[k] || 0) !== (agora[k] || 0))
+        .map((k) => `<tr><td>${NOMES[k]}</td><td class="num">${formatar(ult.valores[k] || 0, false)}</td><td class="num">${formatar(agora[k] || 0, false)}</td></tr>`).join('');
+      partes.push(`<div class="g-alerta g-ruim">Corrigido depois: primeiro envio às ${hora(ult.enviadoEm)}, correção às ${hora(r.enviadoEm)}.
+        ${mud ? `<div class="rolagem"><table class="g-tab"><thead><tr><th>Campo</th><th>Antes</th><th>Depois</th></tr></thead><tbody>${mud}</tbody></table></div>` : ' Nenhum valor mudou.'}</div>`);
+    } else if (r.reenvios?.length) {
+      partes.push(`<p class="nota">Enviado ${r.reenvios.length + 1} vezes antes da trava de reenvio.</p>`);
+    }
+    partes.push(r.liberado
+      ? `<p class="g-alerta">Correção liberada às ${hora(r.liberado.em)}. Aguardando o operador reenviar. <button type="button" class="mini" data-travar="${r.caixa}">Cancelar liberação</button></p>`
+      : `<p class="nota">Envio travado para o operador. <button type="button" class="mini" data-liberar="${r.caixa}">Liberar correção</button></p>`);
+    return partes.join('');
   }
 
   // Despesa paga com dinheiro do caixa: o gerente aprova qualquer valor.
@@ -410,6 +433,22 @@
     if (t.classList.contains('moeda') && t.value.trim()) t.value = paraCampo(paraCentavos(t.value)) || '0,00';
   });
   $('#g-caixas').addEventListener('click', async (e) => {
+    const lib = e.target.closest('[data-liberar],[data-travar]');
+    if (lib && !lib.disabled) {
+      const n = +(lib.dataset.liberar || lib.dataset.travar), data = gData();
+      const atual = registros.find((x) => x.id === idDoc(data, n));
+      if (!atual) return;
+      const { id, ...corpo } = atual;
+      if (lib.dataset.liberar) corpo.liberado = { em: new Date().toISOString() }; else delete corpo.liberado;
+      lib.disabled = true;
+      try {
+        await banco.collection('fechamentos').doc(id).set(corpo);
+        registros = registros.map((x) => (x.id === id ? { id, ...corpo } : x));
+        avisar(lib.dataset.liberar ? `Caixa ${n} liberado para correção.` : `Caixa ${n} travado de novo.`);
+        render();
+      } catch { avisar('Não foi possível mudar a trava. Tente de novo.'); lib.disabled = false; }
+      return;
+    }
     const ap = e.target.closest('[data-aprovar]');
     if (ap && !ap.disabled) {
       const n = +ap.dataset.aprovar, data = gData();

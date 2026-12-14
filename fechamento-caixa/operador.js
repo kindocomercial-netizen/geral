@@ -127,6 +127,11 @@
   let caixa = null;
   let c = vazio();
   let existente = null;
+  // Depois de enviado, o caixa daquele dia fica travado; só o gerente libera uma correção.
+  const travado = () => !!(existente && !existente.liberado);
+  // Campos que entram no comparativo "antes x depois" de uma correção.
+  const RESUMO = ['trocoInicial', 'suprimento', 'trocoFinal', 'despesas', 'valeTransporte', 'credito', 'creditoParcelado', 'debito', 'pixLaranjinha', 'pixC6'];
+  const resumoEnvio = (r) => ({ ...Object.fromEntries(RESUMO.map((k) => [k, r[k] || 0])), sangrias: somar(r.sangrias), outros: somar(r.outros) });
   let enviando = false;
 
   function vazio() {
@@ -167,7 +172,7 @@
   function carregar() {
     const data = dataSel();
     existente = caixa ? registros.find((r) => r.id === idDoc(data, caixa)) : null;
-    const rascunho = caixa ? lerLocal(`rascunho:${idDoc(data, caixa)}`, null) : null;
+    const rascunho = caixa && !travado() ? lerLocal(`rascunho:${idDoc(data, caixa)}`, null) : null;
     if (rascunho) c = { ...vazio(), ...migrar(rascunho) };
     else if (existente) c = { ...vazio(), ...migrar(JSON.parse(JSON.stringify(existente))) };
     else {
@@ -185,7 +190,8 @@
     const ed = $('#f-editando');
     ed.hidden = !existente && !rascunho;
     ed.textContent = rascunho ? 'Rascunho recuperado deste aparelho. Ainda não foi enviado.'
-      : existente ? `Enviado por ${existente.operador || 'alguém'} às ${hora(existente.enviadoEm)}. Se enviar de novo, substitui (o envio anterior fica registrado).` : '';
+      : travado() ? `Enviado por ${existente.operador || 'alguém'} às ${hora(existente.enviadoEm)}. O envio está travado: para corrigir, peça ao gerente para liberar.`
+      : existente ? `O gerente liberou a correção. Corrija e envie de novo; o envio anterior fica registrado para o gerente.` : '';
     atualizar();
   }
 
@@ -219,14 +225,19 @@
 
   // ---------- resultado (sem diferença: o operador não vê o sistema) ----------
   const preenchido = () => !!(c.trocoFinal || c.credito || c.creditoParcelado || c.debito || c.pixLaranjinha || c.pixC6 || c.sangrias.some(Boolean));
+  function aplicarTrava() {
+    const t = travado();
+    $$('#form fieldset').forEach((fs, i) => { if (i > 0) fs.disabled = t; });
+  }
   function atualizar() {
+    aplicarTrava();
     const ct = contado(c);
     $('#res-din').textContent = formatar(ct.dinheiro);
     $('#res-cartao').textContent = formatar(ct.cartao);
     $('#res-pix').textContent = formatar(ct.pix);
     $('#f-totalLaranjinha').textContent = formatar(ct.laranjinha, false);
     $('#linha-despesasDesc').hidden = !c.despesas && !c.despesasDesc;
-    const st = !caixa ? 'semVenda' : existente && !lerLocal(`rascunho:${idDoc(dataSel(), caixa)}`, null) ? 'ok' : preenchido() ? 'pendente' : 'semVenda';
+    const st = !caixa ? 'semVenda' : travado() ? 'ok' : preenchido() ? 'pendente' : 'semVenda';
     const rotulo = !caixa ? 'Escolha o caixa' : st === 'ok' ? `Enviado às ${hora(existente.enviadoEm)}, aguardando o gerente`
       : st === 'pendente' ? 'Pronto para enviar' : 'Lance o que você contou';
     $('#res-card').className = 'res-card r-' + st;
@@ -243,11 +254,17 @@
     if (!$('#f-operador').value.trim()) faltas.push('seu nome');
     if (!caixa) faltas.push('o caixa');
     if (!dataSel()) faltas.push('a data');
+    if (caixa && travado()) {
+      $('#btn-enviar').disabled = true;
+      $('#enviar-nota').textContent = 'Já enviado. Para corrigir, peça ao gerente para liberar a correção.';
+      return;
+    }
     if (caixa && !preenchido()) faltas.push('os valores da gaveta e da maquininha');
     if (c.despesas && !(c.despesasDesc || '').trim()) faltas.push('a descrição da despesa');
     $('#btn-enviar').disabled = enviando || faltas.length > 0;
     $('#enviar-nota').textContent = faltas.length ? 'Falta: ' + faltas.join(', ') + '.'
-      : existente ? 'Vai substituir o envio anterior deste caixa.' : '';
+      : existente ? 'Correção liberada pelo gerente: vai substituir o envio anterior (ele fica registrado).'
+      : 'Envie ANTES de fechar o caixa no Anglo. Depois de enviado, só o gerente libera correção.';
   }
 
   function guardarRascunho() {
@@ -309,6 +326,8 @@
     if (enviando) return;
     validarEnvio();
     if ($('#btn-enviar').disabled) return;
+    const atual = registros.find((x) => x.id === idDoc(dataSel(), caixa));
+    if (atual && !atual.liberado) { existente = atual; carregar(); avisar('Este caixa já foi enviado. Peça ao gerente para liberar a correção.'); return; }
     const data = dataSel();
     const id = idDoc(data, caixa);
     const anterior = registros.find((x) => x.id === id);
@@ -322,8 +341,11 @@
       justificativa: $('#f-just').value.trim(),
       despesasDesc: c.despesas ? (c.despesasDesc || '').trim() : '',
       enviadoEm: new Date().toISOString(),
-      reenvios: anterior ? [...(anterior.reenvios || []), { enviadoEm: anterior.enviadoEm, operador: anterior.operador, ...(anterior.diferenca != null ? { diferenca: anterior.diferenca } : {}) }].slice(-10) : [],
+      reenvios: anterior ? [...(anterior.reenvios || []), { enviadoEm: anterior.enviadoEm, operador: anterior.operador,
+        ...(anterior.diferenca != null ? { diferenca: anterior.diferenca } : {}),
+        ...(anterior.liberado ? { liberadoEm: anterior.liberado.em } : {}), valores: resumoEnvio(anterior) }].slice(-10) : [],
     };
+    if (anterior) corpo.corrigido = true;
     if (totalContagem(c.contagem)) corpo.contagem = c.contagem;
     const botao = $('#btn-enviar');
     enviando = true;
@@ -340,6 +362,7 @@
         gravarLocal('registros', registros);
         render();
       }
+      clearTimeout(guardarRascunho.t); // um rascunho atrasado não pode reaparecer depois do envio
       apagarLocal(`rascunho:${id}`);
       avisar(banco ? `Caixa ${caixa} de ${dataBR(data)} enviado.`
         : `ATENÇÃO: Caixa ${caixa} de ${dataBR(data)} NÃO chegou na loja — ficou salvo só neste computador. Entre na conta Claude da loja e recarregue; ele sobe sozinho.`);
@@ -486,8 +509,9 @@
     if (!$('#aba-calendario').hidden) renderCalendario();
     // Atualiza o aviso de envio existente sem apagar o que a pessoa está digitando.
     if (caixa) {
+      const antes = travado();
       existente = registros.find((r) => r.id === idDoc(dataSel(), caixa)) || null;
-      atualizar();
+      if (travado() !== antes) carregar(); else atualizar();
     }
   }
 
