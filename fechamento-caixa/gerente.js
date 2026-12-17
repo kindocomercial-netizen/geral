@@ -1,7 +1,8 @@
 // Aba "Gerente" do Fechamento do Operador: com o PIN, a gerente digita os totais do Anglo de
 // cada caixa e a página compara com o que o operador lançou, forma por forma, e também com o
 // "Rel. caixa sistema" que o próprio operador digitou. Os números do Anglo ficam em `anglo/` e o
-// PIN em `gerencia/pin`, ambos legíveis só por quem edita a página (regras do db).
+// PIN em `gerencia/pin`, ambos legíveis só por quem edita a página (regras do db). Outras pessoas
+// podem ter o próprio código em `gerencia/pin_<nome>` ({ nome, sal, hash }); o PIN principal continua valendo.
 // Toda despesa paga com dinheiro do caixa precisa da aprovação do gerente, guardada em
 // `gerencia/aprov_<data>_cx<n>` com o valor aprovado (se o operador mudar o valor, volta a pendente).
 (function () {
@@ -92,6 +93,8 @@
   let aprov = {};           // id do fechamento -> aprovação da despesa
   let pararAprov = null;
   let pinSalvo = null;
+  let pinsExtras = [];      // códigos de outras pessoas (ex.: Alexandra)
+  let quemEntrou = '';
   let liberado = false;
   let trocandoPin = false;
   let pararAnglo = null;
@@ -114,6 +117,14 @@
       const d = await db.doc('gerencia/pin').get();
       pinSalvo = d.exists ? d.data() : null;
     } catch { pinSalvo = null; }
+    try {
+      // Leitura única da coleção (o banco da página só oferece onSnapshot para coleções).
+      const snap = await new Promise((ok, falha) => {
+        let parar = null;
+        parar = db.collection('gerencia').onSnapshot((sn) => { ok(sn); if (typeof parar === 'function') parar(); }, falha);
+      });
+      pinsExtras = snap.docs.filter((x) => x.id.startsWith('pin_')).map((x) => x.data()).filter((x) => x && x.sal && x.hash);
+    } catch { pinsExtras = []; }
     mostrarTrava();
   }
 
@@ -207,8 +218,11 @@
       } catch { erro.textContent = 'Não foi possível salvar o PIN. Só quem edita esta página pode definir o PIN.'; }
       return;
     }
-    if ((await hashPin(pin, pinSalvo.sal)) === pinSalvo.hash) liberar();
-    else { erro.textContent = 'PIN errado.'; $('#g-pin').value = ''; }
+    if ((await hashPin(pin, pinSalvo.sal)) === pinSalvo.hash) { quemEntrou = ''; liberar(); return; }
+    for (const x of pinsExtras) {
+      if ((await hashPin(pin, x.sal)) === x.hash) { quemEntrou = x.nome || ''; liberar(); return; }
+    }
+    erro.textContent = 'PIN errado.'; $('#g-pin').value = '';
   });
   $('#g-trancar').onclick = trancar;
   $('#g-trocar').onclick = () => { trocandoPin = true; mostrarTrava(); };
@@ -319,7 +333,7 @@
   function blocoDespesa(data, n, r) {
     const ap = aprov[idDoc(data, n)];
     const desc = `Despesa <b>${formatar(r.despesas)}</b>: ${esc(r.despesasDesc || 'sem descrição')}`;
-    if (despesaAprovada(data, n, r)) return `<p class="g-alerta">${desc}. Aprovada em ${new Date(ap.aprovadoEm).toLocaleDateString('pt-BR')} às ${hora(ap.aprovadoEm)}.</p>`;
+    if (despesaAprovada(data, n, r)) return `<p class="g-alerta">${desc}. Aprovada${ap.por && ap.por !== 'gerente' ? ` por ${esc(ap.por)}` : ''} em ${new Date(ap.aprovadoEm).toLocaleDateString('pt-BR')} às ${hora(ap.aprovadoEm)}.</p>`;
     const mudou = ap ? ` O valor aprovado antes era ${formatar(ap.valor)}.` : '';
     return `<p class="g-alerta g-ruim">${desc}. Aguardando aprovação.${mudou}
       <button type="button" class="mini" data-aprovar="${n}">Aprovar despesa</button></p>`;
@@ -455,7 +469,7 @@
       const n = +ap.dataset.aprovar, data = gData();
       const r = registros.find((x) => x.id === idDoc(data, n));
       if (!r) return;
-      const corpo = { data, caixa: n, valor: r.despesas, desc: r.despesasDesc || '', operador: r.operador || '', aprovadoEm: new Date().toISOString() };
+      const corpo = { data, caixa: n, valor: r.despesas, desc: r.despesasDesc || '', operador: r.operador || '', aprovadoEm: new Date().toISOString(), por: quemEntrou || 'gerente' };
       ap.disabled = true;
       try {
         await banco.doc(`gerencia/aprov_${idDoc(data, n)}`).set(corpo);
