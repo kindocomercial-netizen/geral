@@ -91,6 +91,8 @@
   let registros = [];
   let anglo = {};
   let aprov = {};           // id do fechamento -> aprovação da despesa
+  let resultados = {};      // id -> resultado já publicado para o operador
+  let pararRes = null;
   let pararAprov = null;
   let pinSalvo = null;
   let pinsExtras = [];      // códigos de outras pessoas (ex.: Alexandra)
@@ -170,6 +172,12 @@
         render();
       }, () => {});
     }
+    if (!pararRes) {
+      pararRes = banco.collection('resultados').orderBy('data', 'desc').limit(400).onSnapshot((snap) => {
+        resultados = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+        publicarResultados();
+      }, () => {});
+    }
     if (!pararReg) {
       pararReg = banco.collection('fechamentos').orderBy('data', 'desc').limit(600).onSnapshot((snap) => {
         registros = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -186,6 +194,8 @@
     if (typeof pararAnglo === 'function') pararAnglo();
     pararAnglo = null;
     anglo = {};
+    if (typeof pararRes === 'function') pararRes();
+    pararRes = null;
     if (typeof pararAprov === 'function') pararAprov();
     pararAprov = null;
     aprov = {};
@@ -304,6 +314,35 @@
     }).join('');
     $('#g-resumo').textContent = n0 ? `${n0} ${n0 === 1 ? 'caixa conferido' : 'caixas conferidos'} · diferença real do dia ${sinal(dTot)}` : 'Nenhum caixa conferido neste dia.';
     renderCalendario();
+    publicarResultados();
+  }
+
+  // Resultado do caixa para o operador: depois do envio travado e com os números do Anglo,
+  // grava só as diferenças em `resultados/` (o operador lê, só o gerente grava). Nunca os números do Anglo.
+  function resultadoDe(r, a) {
+    const real = temReal(a) ? fechamentoReal(r, a).formas : null;
+    const cmp = comparar(r, a).linhas;
+    const dif = (i) => (real ? real[i].dif : cmp[i].dif);
+    const din = dif(0), cart = dif(1), pix = dif(2), total = din + cart + pix;
+    return { data: r.data, caixa: r.caixa, dinheiro: din, cartao: cart, pix, total,
+      status: Math.abs(total) <= TOL ? 'ok' : total < 0 ? 'falta' : 'sobra', enviadoEm: r.enviadoEm || '' };
+  }
+  let publicando = false;
+  async function publicarResultados() {
+    if (!liberado || publicando || !banco) return;
+    publicando = true;
+    try {
+      const limite = somaDias(hoje(), -45);
+      for (const r of registros) {
+        const a = anglo[r.id];
+        if (!r.cego || !a || r.data < limite || r.liberado) continue;
+        const novo = resultadoDe(r, a);
+        const velho = resultados[r.id];
+        if (velho && ['dinheiro', 'cartao', 'pix', 'total', 'enviadoEm'].every((k) => velho[k] === novo[k])) continue;
+        novo.calculadoEm = new Date().toISOString();
+        try { await banco.collection('resultados').doc(r.id).set(novo); resultados[r.id] = novo; } catch { break; }
+      }
+    } finally { publicando = false; }
   }
 
   // Envio travado: o operador só corrige se o gerente liberar; a correção mostra o antes e o depois.

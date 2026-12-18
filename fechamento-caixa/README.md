@@ -32,6 +32,7 @@ Cada operador lança o fechamento do próprio caixa no fim do dia, pelo celular 
 - Escolhe a data, o caixa e escreve o nome. O troco inicial já vem com o troco final do último fechamento daquele caixa.
 - **Fechamento às cegas:** o operador não lança o relatório do Anglo e não vê diferença. Lança a gaveta (troco, contagem, sangrias, despesas com descrição obrigatória, vale-transporte), o "Relatório resumido" da laranjinha (crédito à vista, parcelado, débito, PIX) e o PIX da C6. Quem confere é o gerente, na aba Gerente, contra o relatório do Anglo.
 - Toda despesa paga com dinheiro do caixa precisa ser aprovada pelo gerente (aba Gerente → "Aprovar despesa"). Se o valor mudar depois, volta a pendente.
+- Resultado do caixa: depois do envio travado, quando há números do Anglo, o gerente publica só as diferenças (dinheiro, cartão, PIX e total) em `resultados/`, e a página do operador mostra esse resultado no lugar dos totais. O operador lê, só o gerente grava, e os números do Anglo nunca vão para essa coleção.
 - A diferença aparece enquanto digita. No celular, uma barra fixa no rodapé mostra o valor.
 - Quando a diferença passa da tolerância, a página lista **onde pode estar o problema**, da pista mais provável para a menos provável, com um botão que leva ao campo.
 - Se a diferença for maior que 9 de cada 10 fechamentos daquele caixa (mínimo de R$ 20), a página pede para recontar e explicar o que aconteceu, mas o envio é liberado mesmo sem justificativa.

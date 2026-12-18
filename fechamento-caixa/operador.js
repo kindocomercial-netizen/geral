@@ -30,6 +30,7 @@
 
   // ---------- dados: banco compartilhado do artifact ou, fora dele, este navegador ----------
   let registros = [];          // fechamentos enviados, mais recentes primeiro
+  let resultados = {};         // id -> diferenças apuradas pelo gerente (só depois do envio)
   let perfil = window.PERFIL_INICIAL || null;
   let loja = { qtdCaixas: 3, tolerancia: 200 };
   let banco = null;
@@ -58,6 +59,10 @@
     };
     $('#conexao').textContent = 'Envios compartilhados com a loja';
     let pendentesVerificados = false;
+    db.collection('resultados').orderBy('data', 'desc').limit(200).onSnapshot((snap) => {
+      resultados = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+      render();
+    }, () => {});
     db.collection('fechamentos').orderBy('data', 'desc').limit(600).onSnapshot((snap) => {
       registros = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       render();
@@ -232,19 +237,25 @@
   function atualizar() {
     aplicarTrava();
     const ct = contado(c);
-    $('#res-din').textContent = formatar(ct.dinheiro);
-    $('#res-cartao').textContent = formatar(ct.cartao);
-    $('#res-pix').textContent = formatar(ct.pix);
+    const res = caixa && travado() ? resultados[idDoc(dataSel(), caixa)] : null;
+    const mostrar = (id, v, d) => { $(id).textContent = res ? sinal(d) : formatar(v); $(id).className = res ? (Math.abs(d) <= loja.tolerancia ? '' : d < 0 ? 'neg' : 'pos') : ''; };
+    mostrar('#res-din', ct.dinheiro, res?.dinheiro); mostrar('#res-cartao', ct.cartao, res?.cartao); mostrar('#res-pix', ct.pix, res?.pix);
+    $('#res-titulo-din').textContent = res ? 'Diferença no dinheiro' : 'Dinheiro que entrou';
+    $('#res-titulo-cartao').textContent = res ? 'Diferença no cartão' : 'Cartão';
+    $('#res-titulo-pix').textContent = res ? 'Diferença no PIX' : 'PIX';
+    $('#res-total').hidden = !res;
+    if (res) $('#res-total').textContent = res.status === 'ok' ? `Caixa confere (${sinal(res.total)})` : `${res.status === 'falta' ? 'Falta' : 'Sobra'} de R$ ${formatar(Math.abs(res.total), false)}`;
     $('#f-totalLaranjinha').textContent = formatar(ct.laranjinha, false);
     $('#linha-despesasDesc').hidden = !c.despesas && !c.despesasDesc;
-    const st = !caixa ? 'semVenda' : travado() ? 'ok' : preenchido() ? 'pendente' : 'semVenda';
-    const rotulo = !caixa ? 'Escolha o caixa' : st === 'ok' ? `Enviado às ${hora(existente.enviadoEm)}, aguardando o gerente`
+    const st = !caixa ? 'semVenda' : res ? (res.status === 'ok' ? 'ok' : res.status === 'falta' ? 'grave' : 'atencao') : travado() ? 'ok' : preenchido() ? 'pendente' : 'semVenda';
+    const rotulo = !caixa ? 'Escolha o caixa' : res ? 'Resultado do caixa (conferido com o sistema)'
+      : travado() ? `Enviado às ${hora(existente.enviadoEm)}. O resultado aparece aqui quando o gerente conferir com o sistema`
       : st === 'pendente' ? 'Pronto para enviar' : 'Lance o que você contou';
     $('#res-card').className = 'res-card r-' + st;
     $('#res-rotulo').textContent = rotulo;
     $('#barra-movel').className = 'barra-movel r-' + st;
     $('#bm-rotulo').textContent = rotulo;
-    $('#bm-valor').textContent = '';
+    $('#bm-valor').textContent = res ? sinal(res.total) : '';
     validarEnvio();
   }
 
@@ -384,7 +395,11 @@
     const d = dataObj(data);
     const itens = Array.from({ length: loja.qtdCaixas }, (_, i) => i + 1).map((n) => {
       const r = registros.find((x) => x.id === idDoc(data, n));
-      return r ? `<span class="hoje-cx st-ok">Caixa ${n}: enviado ${hora(r.enviadoEm)}</span>` : `<span class="hoje-cx">Caixa ${n}: falta enviar</span>`;
+      if (!r) return `<span class="hoje-cx">Caixa ${n}: falta enviar</span>`;
+      const res = resultados[r.id];
+      if (!res || r.liberado) return `<span class="hoje-cx st-ok">Caixa ${n}: enviado ${hora(r.enviadoEm)}</span>`;
+      const cls = res.status === 'ok' ? 'st-ok' : res.status === 'falta' ? 'st-falta' : 'st-sobra';
+      return `<span class="hoje-cx ${cls}">Caixa ${n} <b>${sinal(res.total)}</b></span>`;
     }).join('');
     $('#hoje').innerHTML = `<span>${DIAS[d.getDay()]}, ${dataBR(data)}:</span>${itens}`;
   }
